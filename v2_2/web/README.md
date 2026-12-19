@@ -3,7 +3,8 @@
 Build an 80 GiB headless Ubuntu Server 22.04 image for the Web Companion.
 The runner deploys websites on this machine and drives a separate desktop.
 See the [build and launch guide](EXTERNAL_BUILD_GUIDE.md) for AWS and
-generic provisioning.
+generic provisioning. To build or publish the website containers separately,
+see [Build and publish OSWorld Web website images](WEBSITE_IMAGES.md).
 
 **Use an isolated network.** The OSWorld execution API on TCP 5000 has
 no authentication. The benchmark user can administer the guest through
