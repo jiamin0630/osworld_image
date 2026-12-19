@@ -4,6 +4,22 @@ See [what changed from official OSWorld v2.1](CHANGES_FROM_V2_1.md) for the shar
 
 See the [external build guide](EXTERNAL_BUILD_GUIDE.md) for a quick start.
 
+## Public CPU desktop AMIs
+
+Use these x86_64 images directly in `us-east-1` without running the builders.
+
+| Edition | Public AMI ID | Unencrypted gp3 root |
+|---|---|---:|
+| CPU Small | `ami-00baf9f0fc1d5a0f7` | 60 GiB |
+| CPU Large | `ami-05d510b98659002d6` | 100 GiB |
+
+Set the desktop profile's `ami_id` and `region` accordingly. Both editions
+were tested on `m6i.2xlarge`. The guest firewall is disabled. Use an
+isolated security group and restrict management access to the trusted
+runner. Disable IMDS and attach no instance role.
+
+## Building your own images
+
 By default both AWS targets boot the public OSWorld v2.1 desktop in us-east-1
 (`ami-01017272139e01feb`). Neither reads another build's AMI, snapshot or manifest.
 The edition names are builder inputs only. These builders do not change runner
@@ -15,8 +31,7 @@ routing, desktop profiles, GPU builds or the Web Companion.
 | cpu-large | 100 GiB | Shared stack plus CAD, robotics, media and simulation tools |
 
 Choose by software requirements and allow extra disk space for working data.
-These recipes build private AMIs in your account. No prebuilt v2.2 AMI is
-distributed here. See the [AWS verification results](#aws-verification-results)
+These recipes build private AMIs in your account. See the [AWS verification results](#aws-verification-results)
 for measured disk use and build times.
 
 The common installation keeps the v2.1 desktop (disabling `ufw` for peer
@@ -140,8 +155,7 @@ or `python build.py probe cpu-large` as root.
 ## AWS verification results
 
 Both editions used cached, checksum-verified assets and built from the official v2.1 AMI in `us-east-1` and passed
-cold boot checks on separate `m6i.2xlarge` instances. AWS reported both
-AMIs as private and available with unencrypted gp3 root volumes.
+cold boot checks on separate `m6i.2xlarge` instances. Both AMIs were private during verification and are now public with unencrypted gp3 root volumes.
 
 | Edition | Root | Packer build time | Highest sampled usage | Lowest sampled free space | Used / available after cold boot |
 |---|---:|---:|---:|---:|---:|
