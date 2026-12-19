@@ -16,6 +16,16 @@ else:
 
 
 class TestCpu(unittest.TestCase):
+    def test_absolute_node_and_edition_specific_shotcut(self):
+        installer = (build.ROOT / "guest/compat/install.sh").read_text()
+        self.assertIn("dpkg-divert --local --add --rename", installer)
+        for edition in ("cpu-small", "cpu-large"):
+            script = cold.build_cold_script(edition)
+            self.assertIn("/usr/bin/node --version", script)
+            self.assertIn('if [[ "$(cat /opt/osworld/cpu-edition)" == cpu-large ]]', script)
+            self.assertIn("= 2364", script)
+            self.assertIn("= 26.2.26", script)
+
     def test_packaged_installers(self):
         inputs = json.loads((build.ROOT / "inputs.json").read_text())
         for files in inputs.values():

@@ -4,8 +4,10 @@ trap 'echo "Compatibility check failed on line $LINENO" >&2' ERR
 test "$(curl -fsS http://localhost:5000/platform)" = Linux
 test "$(systemctl show osworld -p Restart --value)" = always
 test "$(node -v)" = v22.16.0
-if [[ -n "${EXPECTED_SHOTCUT_REV:-}" ]]; then
-    test "$(snap list shotcut | awk 'NR==2 {print $3}')" = "$EXPECTED_SHOTCUT_REV"
+test "$(/usr/bin/node --version)" = v22.16.0
+test "$(readlink -f /usr/bin/node)" = "$(readlink -f "$(command -v node)")"
+if [[ "$(cat /opt/osworld/cpu-edition)" == cpu-large ]]; then
+    test "$(snap list shotcut | awk 'NR==2 {print $3}')" = 2364
 else
     test "$(snap list shotcut | awk 'NR==2 {print $2}')" = 26.2.26
 fi

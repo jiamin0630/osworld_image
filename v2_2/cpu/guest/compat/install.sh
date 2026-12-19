@@ -14,6 +14,11 @@ curl -fsSL --retry 4 https://nodejs.org/dist/v22.16.0/node-v22.16.0-linux-x64.ta
 echo 'f4cb75bb036f0d0eddf6b79d9596df1aaab9ddccd6a20bf489be5abe9467e84e  node.tar.xz' | sha256sum -c -
 tar xf node.tar.xz --no-same-owner -C /opt
 for b in node npm npx; do ln -sfn /opt/node-v22.16.0-linux-x64/bin/$b /usr/local/bin/$b; done
+# Absolute-path callers bypass /usr/local/bin. Preserve the distro executable
+# under a diversion so future package updates respect the link.
+dpkg-divert --local --add --rename --divert /usr/bin/node.distrib /usr/bin/node
+ln -sfn /opt/node-v22.16.0-linux-x64/bin/node /usr/bin/node
+test "$(/usr/bin/node --version)" = v22.16.0
 runuser -u user -- env HOME=/home/user PATH=/usr/local/bin:/usr/bin:/bin npm config set prefix /home/user/.local
 bash /var/tmp/v22/guest/compat/install-slicer.sh
 install -Dm755 osworld-wait-display /usr/local/libexec/osworld-wait-display
