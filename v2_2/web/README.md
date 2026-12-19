@@ -1,54 +1,70 @@
 # OSWorld v2.2 Web Companion
 
-See the [external build guide](EXTERNAL_BUILD_GUIDE.md) for setup and commands.
+Build an 80 GiB headless Ubuntu Server 22.04 image for the Web Companion.
+The runner deploys websites on this machine and drives a separate desktop.
+See the [build and launch guide](EXTERNAL_BUILD_GUIDE.md) for AWS and
+generic provisioning.
 
-This directory builds an 80 GiB headless Ubuntu Server 22.04 image for the
-Web Companion. The desktop runs the browser. The runner starts websites
-and loads task data separately. Building this image does not change runner
-profiles, publish containers or require another OSWorld checkout.
+**Use an isolated network.** The OSWorld execution API on TCP 5000 has
+no authentication. The benchmark user can administer the guest through
+Docker and noninteractive sudo. Anyone who can reach the API can control
+the machine. Allow only the trusted runner to reach that port. Give
+desktops access only to the declared website ports. Keep IMDS disabled
+and attach no instance role or cloud credentials to task machines.
 
-| Component | Contents |
+## Contents
+
+| Component | Included software |
 |---|---|
-| Base | Canonical Jammy amd64, Docker with containerd, Compose and Buildx |
-| Services | Pinned OSWorld HTTP server on port 5000 and phase environment |
-| Local Docker cache | Python, Node, nginx, PostgreSQL, OnlyOffice, Moodle, Workplace Python and Playwright |
-| Evaluation tools | Python 3.12, DreamSim CPU weights, Git, Bubblewrap, Chromium, Darktable, GIMP, OCR, FFmpeg and Shotcut |
+| Host | Ubuntu Server, Docker 29 with containerd, Compose and Buildx |
+| Services | Pinned HTTP guest server and Python phase runtime |
+| Upstream images | Node, nginx, PostgreSQL and ONLYOFFICE from Docker Hub |
+| Local builds | Python, Workplace Python, Moodle and Playwright |
+| Evaluators | Python 3.12, DreamSim CPU weights, Bubblewrap, Chromium, Darktable, GIMP, OCR, FFmpeg and Shotcut |
 
-The eight Docker entries are pulled by digest. The installer verifies the
-config and layer hashes and restores the local tags expected by the runner.
-Existing tag and receipt schema versions are independent of the AMI edition.
+The builder pulls public upstream images by digest and builds four images
+on the temporary VM. No registry login, private mirror, GitHub token or
+second checkout is required for this cache. Website-specific images and
+gated data can still require the runner's artifact relay and separate access.
 
-## AWS lifecycle
+The source checksums cover the Dockerfiles, package lists, upstream
+references, expected upstream layers and test code. Each build records its
+own image IDs, OCI config IDs and layer hashes in
+`/opt/osworld/base-images.lock.json`. Rebuilding can change these values.
+The runner looks up local tags including `osworld-web/<name>:20261219`.
+These aliases indicate compatibility with that release. They do not assert
+identical bytes to a separately published registry image.
 
-Packer starts a temporary m6i.2xlarge in us-east-1 from Canonical's
-`ami-055190852d0d98467` (owner `099720109477`). Ansible installs the
-locked inputs, removes staging access and resets machine identity. Packer
-creates a private AMI and records it in `manifest-web.json`.
+## Image lifecycle
 
-The verifier checks ownership, source, visibility, state, disk size, type
-and requested encryption. It launches an m6i.xlarge with IMDS disabled
-and no outbound security group rules. It checks HTTP readiness, the Docker
-cache, PostgreSQL SQL execution, isolation, OCR, photo rendering, Chromium PDF,
-Shotcut H.264 output and offline DreamSim inference. It cleans up the test
-instance and security group before writing `cold-web.json`.
+Packer starts an m6i.2xlarge in us-east-1 from Canonical Jammy
+`ami-055190852d0d98467`. It uses temporary SSH access only during the
+build. The seal step removes authorized keys and build access, resets
+machine identity and removes host keys. Each clone generates new host keys.
+The benchmark account has a locked password. The runner uses HTTP.
 
-Keep the AMI private. Its operator public key is fixed at build time,
-the benchmark account uses a shared password, and the execution API
-requires an isolated network. Restrict access to trusted controllers.
-The cold test covers machine readiness. It does not score submissions.
+The default root volume is unencrypted gp3. Packer creates a private
+candidate and records it in `manifest-web.json`. Verification checks the
+source, root volume, encryption, visibility and state. It boots two
+independent m6i.large clones without IMDS or outbound security group rules.
+The first runs offline checks including Docker aliases, image layers,
+PostgreSQL read/write, media tools and DreamSim inference. The second
+checks for repeated machine IDs and SSH host keys.
 
-## AWS verification on 2026-12-19
+A successful verification writes `cold-web.json` and `profile-web.json`.
+The profile identifies a verified machine. Task scoring and AMI publication
+are separate operations.
 
-A fresh unencrypted 80 GiB build took 33 min 33 s in Packer. It used an
-authenticated mirror with the eight locked digests. Anonymous GHCR pulls
-and non-AWS provisioning were not tested end to end.
+## Verification record (2026-12-19 UTC)
 
-A fresh offline clone passed all 15 runtime checks, including exact Docker
-layer verification and credential cleanup. The filesystem had 55.4 GiB
-available. PostgreSQL returned the inserted value, the headless media checks
-passed and DreamSim returned 0.0 for identical images and 0.685 for the
-modified image. No task rollout or grading was run.
+An unencrypted AWS build from the pinned Canonical source completed in
+38 min 7 s, including snapshot creation. It used no registry credentials.
+Both fresh m6i.large clones passed the key and account checks. Their
+machine IDs and Ed25519 host keys differed. The first clone had 55.3 GiB
+available and passed 15 offline checks, all eight local container probes,
+PostgreSQL read/write, media exports and CPU DreamSim inference.
 
-The locked provisioning inputs retain some historical v1 labels and
-100 GiB example comments. The Packer template sets the actual root size
-to 80 GiB and the cold verifier checks that size.
+A separate fresh Jammy EC2 host completed the generic SSH installer,
+including all eight image builds or pulls, and accepted the owner's key
+as user after the temporary build account was retired. Docker 29.1.3 and
+the HTTP server responded. Other cloud platforms were not tested.
