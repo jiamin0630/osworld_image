@@ -12,6 +12,17 @@ the machine. Allow only the trusted runner to reach that port. Give
 desktops access only to the declared website ports. Keep IMDS disabled
 and attach no instance role or cloud credentials to task machines.
 
+## Public Web Companion AMI
+
+| Region | AMI ID | OS | Root volume |
+|---|---|---|---|
+| `us-east-1` | `ami-0b31fb4ef96bb848f` | Ubuntu Server 22.04 (x86_64) | 80 GiB gp3, unencrypted |
+
+To use this image without rebuilding, set `ami_id` and `region` in the
+runner's Web Companion profile to the values above. The tested profile
+uses `instance_type=m6i.large` and `volume_gib=80`. Restrict TCP 5000 to
+the trusted runner, disable IMDS and attach no IAM instance role.
+
 ## Contents
 
 | Component | Included software |
