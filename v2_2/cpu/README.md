@@ -139,17 +139,17 @@ or `python build.py probe cpu-large` as root.
 
 ## AWS verification results
 
-Both editions built from the official v2.1 AMI in `us-east-1` and passed
+Both editions used cached, checksum-verified assets and built from the official v2.1 AMI in `us-east-1` and passed
 cold boot checks on separate `m6i.2xlarge` instances. AWS reported both
 AMIs as private and available with unencrypted gp3 root volumes.
 
 | Edition | Root | Packer build time | Highest sampled usage | Lowest sampled free space | Used / available after cold boot |
 |---|---:|---:|---:|---:|---:|
-| Small | 60 GiB | 14m 54s | 46.4 GiB | 9.3 GiB | 43.7 / 12.0 GiB |
-| Large | 100 GiB | 34m 06s | 74.8 GiB | 18.7 GiB | 67.2 / 26.2 GiB |
+| Small | 60 GiB | 14m 45s | 46.7 GiB | 9.0 GiB | 43.9 / 11.8 GiB |
+| Large | 100 GiB | 42m 39s | 77.8 GiB | 15.7 GiB | 69.7 / 23.7 GiB |
 
 Disk measurements use the root filesystem after expansion, sampled about
-every 10 seconds. Brief peaks between samples may be higher. Times cover
+every 16 seconds. Brief peaks between samples may be higher. Times cover
 successful Packer builds only, excluding cold verification and retries.
 The Large build includes native compilation dependencies for Scratch's
 `canvas` package.
@@ -158,6 +158,10 @@ With instance metadata disabled and outbound security group rules removed,
 both clones passed the 1920×1080 desktop check, edition-specific runtime
 checks, Chrome TLS, OSWorld service recovery, two GTK file uploads and a
 3D Slicer NIfTI round trip. Large also reported Blender 5.0.1.
+
+Additional offline clones verified Node 22.16.0 through both PATH and
+`/usr/bin/node`. The Large desktop opened windows for Krita, OpenToonz,
+Shotcut and CloudCompare. Shotcut reported 26.9.27, revision 2364, held.
 
 These runs did not test other regions, non-AWS provisioning or end-to-end
 task execution.
