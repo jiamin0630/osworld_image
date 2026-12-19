@@ -11,4 +11,10 @@ aws-web:
 verify-web:
 	$(PYTHON) build.py --verify-only
 generic-web:
-	$(PYTHON) generic_build.py --host "$(WEB_HOST)" --key "$(WEB_OPERATOR_PRIVATE_KEY)"
+	$(PYTHON) generic_build.py --host "$(WEB_HOST)" --key "$(WEB_SSH_KEY)"
+
+.PHONY: docker-build docker-test
+docker-build:
+	$(PYTHON) local_docker.py
+docker-test:
+	$(PYTHON) local_docker.py --verify

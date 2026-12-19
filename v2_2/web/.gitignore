@@ -4,3 +4,5 @@ cold-web.json
 __pycache__/
 packer_cache/
 *.retry
+profile-web.json
+local-images.json

@@ -6,12 +6,22 @@ curl --noproxy '*' --fail --retry 36 --retry-all-errors --retry-delay 2 --max-ti
 test ! -e /home/oswbuild/.ssh/authorized_keys
 test ! -e /etc/sudoers.d/oswbuild
 test ! -s /home/ubuntu/.ssh/authorized_keys
+for i in $(seq 1 45); do
+    if docker info >/dev/null 2>&1 && [ "$(timedatectl show -p NTPSynchronized --value)" = yes ]; then break; fi
+    sleep 2
+done
+echo "Minimum free during build (MiB) $(cat /opt/osworld/build-min-free-mib)"
+sha256sum -c docker.sha256
 python3 -IB verify_web_companion_offline.py --section clone-offline \
-  --lockfile web_companion_runtime/base-images.lock.json --require-offline
+  --lockfile /opt/osworld/base-images.lock.json --require-offline
+python3 -IB docker/images.py --verify --lock /opt/osworld/base-images.lock.json
+test "$(passwd -S user | cut -d' ' -f2)" = L
+/usr/sbin/sshd -T | grep -x 'passwordauthentication no'
+sha256sum /etc/ssh/ssh_host_ed25519_key.pub
 bash verify_evaluators.sh
 df -h /
 sha256sum /opt/osworld/{docker-runtime,web-companion-base,web-companion-runtime}.json
-pg=postgres:16.10-alpine@sha256:46c937429c57e3820a9d42e180a0f90c4d1600ecdb112eb79a51f0f73a2c582c
+pg=postgres:16.10-alpine
 cid=$(docker run -d --network none --pull never -e POSTGRES_HOST_AUTH_METHOD=trust "$pg")
 trap 'docker rm -fv "$cid" >/dev/null' EXIT
 for i in $(seq 1 90);do if docker exec "$cid" pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1;then break;fi;sleep 1;done

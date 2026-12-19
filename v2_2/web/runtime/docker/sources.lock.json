@@ -1,0 +1,98 @@
+{
+  "python-base": {
+    "tags": [
+      "osworld-web/python-base:v1",
+      "osworld-web/python-base:20261219"
+    ]
+  },
+  "node-base": {
+    "tags": [
+      "osworld-web/node-base:v1",
+      "osworld-web/node-base:20261219"
+    ],
+    "upstream": "docker.io/library/node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb",
+    "diff_ids": [
+      "sha256:606229031e76a82c486df00d2565c45a89bb848a4df0fb315d9c4c47b3682530",
+      "sha256:8f1ffe0922351af296205bb913d3c7e7a5026e3ef1544a86c3dfead5a2c718bf",
+      "sha256:f9d033038087595b1135e991f321c5e3df568e8d564de9b919d24d8dc1a1551d",
+      "sha256:7188c0df13412cf7f417235d4f1d9451997e32c56dc06c11e49eccb423757160",
+      "sha256:816aa737dfe5a742f211b6ebb4feb55b4718e1bb878f27f4ffd82c1d6e4aabc9"
+    ]
+  },
+  "nginx-base": {
+    "tags": [
+      "nginx:1.27-alpine",
+      "osworld-web/nginx-base:v1",
+      "osworld-web/nginx-base:20261219"
+    ],
+    "upstream": "docker.io/library/nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+    "diff_ids": [
+      "sha256:08000c18d16dadf9553d747a58cf44023423a9ab010aab96cf263d2216b8b350",
+      "sha256:d71eae0084c1aa823dd8fb2ecf8604d5c0f4911226c042bb1f8297e819f4b192",
+      "sha256:c56f134d380585340a68d0db2f2c170641a1c0ff72ccf2438cf2f693df756a85",
+      "sha256:e244aa659f612a80c40dd8645812301e3def6b15ec67b9e486ed2201172b51d1",
+      "sha256:b8d7d1d2263425d6044e059b2810017d062d659b9b755241f3747eda77726250",
+      "sha256:811a4dbbf4a5309e4390cf655c12db92e1a4304fb9d9731f83e7b02e95a617c6",
+      "sha256:947e805a4ac71f68e6703550c0b36c2aa2e554c4fa670ca2da6a25c6d7dccb66",
+      "sha256:0d853d50b128aa460b47e7121849463a14b18d4fd976caf5014744aae24d28aa"
+    ]
+  },
+  "postgres": {
+    "tags": [
+      "postgres:16.10-alpine",
+      "osworld-web/postgres:v1",
+      "osworld-web/postgres:20261219"
+    ],
+    "upstream": "docker.io/library/postgres:16.10-alpine@sha256:029660641a0cfc575b14f336ba448fb8a75fd595d42e1fa316b9fb4378742297",
+    "diff_ids": [
+      "sha256:256f393e029fa2063d8c93720da36a74a032bed3355a2bc3e313ad12f8bde9d1",
+      "sha256:47d48422f7bf8eac7b9a3472952469de30d690b29a994c556cb2d6702c6baed1",
+      "sha256:9eca6bba8e05364025864849df1e490fcc6f352c88d997ceac46b75c2c0a2cec",
+      "sha256:af7a260ab74bcadd55fc4e0c704bd513648ef068d7826261ec8a67fe50d060a1",
+      "sha256:60a1a473e929b58df1a7570054a098e9e6a02de2e48420964eabc71cffba7431",
+      "sha256:cf0045e704ac2623186ec258ff166389ea8a1b04f217149d907d01b903edb2b1",
+      "sha256:eae272e2abe3f34c92a2ba0a964f0a33d24105aba9ed8b130b27f9fc5b78dff9",
+      "sha256:1baf06c8effd359397bb979d9f6cb8ee9ed2f98e53f688f4ea75776a51b25d73",
+      "sha256:d0a68766ef0a6427b31040e2596b11faec388d1b8620f51cc021c47751359fd9",
+      "sha256:0250640dcc1b5241a0c1b2fa7841f1b0bac70a2374335371767017c2fe76d916",
+      "sha256:230cd6f6c78721e06750e91977e29dfee5ae31e2dba1a31d1420f8b6664cb855"
+    ]
+  },
+  "onlyoffice": {
+    "tags": [
+      "onlyoffice/documentserver:9.2.1",
+      "osworld-web/onlyoffice:v1",
+      "osworld-web/onlyoffice:20261219"
+    ],
+    "upstream": "docker.io/onlyoffice/documentserver:9.2.1@sha256:fd38f611f1127190be306fa1eb09d5f4ff7d1d2509aef3dd14aa56377915829d",
+    "diff_ids": [
+      "sha256:e8bce0aabd687e9ee90e0bada33884f40b277196f72aac9934357472863a80ae",
+      "sha256:56fa5f0ab9e0ed8c476345469b13783878a739f7445490f2aed228d11cada12c",
+      "sha256:6b4ac9a2dfd320f2be068b0dade60ec2365c10badb01f2a4f5490865cae8ffcc",
+      "sha256:4c724954506fdef9541e8fb7360035eca537bda9d256339ab94e550e91adbd86",
+      "sha256:a21a4e101ad10d12cf7d46650da112fef48516543ab8986e44f8bcfd59c82a1e",
+      "sha256:637c45c306edf33194dc3fbe798a25e6fdfb03faf5f650486522a5046a78a649",
+      "sha256:d7099deafbdb676b199d54859c93ecfcdcce4e4026522f6992e805aaf7274ae1",
+      "sha256:1b5891d478e8aace98b319c31e8407314dde421c28f399fd0bba352c9ca5f9fc",
+      "sha256:be6ef79eddecbcd3262c46f229a1b906e9bf5868205c4600ca8a88237a90565c"
+    ]
+  },
+  "moodle-base": {
+    "tags": [
+      "osworld-web/moodle-base:v1",
+      "osworld-web/moodle-base:20261219"
+    ]
+  },
+  "workplace-python-base": {
+    "tags": [
+      "osworld-web/workplace-python-base:v1",
+      "osworld-web/workplace-python-base:20261219"
+    ]
+  },
+  "playwright-base": {
+    "tags": [
+      "osworld-web/playwright-base:v1",
+      "osworld-web/playwright-base:20261219"
+    ]
+  }
+}

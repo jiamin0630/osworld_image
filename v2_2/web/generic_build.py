@@ -23,9 +23,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         bundle = Path(tmp) / "web.tar.gz"
         pack(bundle)
-        pub = Path(tmp) / "operator.pub"
-        pub.write_bytes(subprocess.check_output(["ssh-keygen", "-y", "-f", key]))
-        env = dict(os.environ, WEB_OPERATOR_PUBLIC_KEY=str(pub))
+        env = dict(os.environ, WEB_GENERIC="1")
         play = [
             "ansible-playbook",
             "-i",

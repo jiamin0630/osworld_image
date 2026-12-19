@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed verification suite for Web Companion v1 headless CPU AMI.
+"""Fail-closed verification suite for Web Companion v2 headless CPU AMI.
 
 Runs both on the Builder (V2: --section base / all) and on fresh offline
 cold clones (V3: --section clone-offline --require-offline) without internet.
@@ -146,8 +146,8 @@ def check_ssh_hostkeys_and_grow_tools(
     if not runtime_dir.is_dir():
         failures.append(f"missing systemd user runtime dir: {runtime_dir}")
 
-    if not authorized_keys.is_file() or authorized_keys.stat().st_size == 0:
-        failures.append(f"missing or empty operator authorized_keys: {authorized_keys}")
+    if authorized_keys.exists() and authorized_keys.stat().st_size:
+        failures.append(f"unexpected builder authorized_keys: {authorized_keys}")
 
     for tool in ("growpart", "resize2fs"):
         if shutil.which(tool) is None:
@@ -157,7 +157,7 @@ def check_ssh_hostkeys_and_grow_tools(
         return False, "; ".join(failures)
     return (
         True,
-        "uid/gid=1000 + linger + /run/user/1000, osworld-ssh-hostkeys enabled, authorized_keys & growpart/resize2fs OK",
+        "uid/gid=1000 + linger + /run/user/1000, osworld-ssh-hostkeys enabled, no baked user keys & growpart/resize2fs OK",
     )
 
 
@@ -382,6 +382,13 @@ def check_l0_images(
             else:
                 try:
                     manifest = json.loads(ctr_res.stdout)
+                    if "manifests" in manifest:
+                        native, = [m["digest"] for m in manifest["manifests"]
+                                   if m["platform"]["architecture"] == "amd64"
+                                   and m["platform"]["os"] == "linux"]
+                        manifest = json.loads(runner(
+                            ["ctr", "-n", "moby", "content", "get", native], timeout=20
+                        ).stdout)
                     got_cfg = str(((manifest.get("config") or {}).get("digest")) or "")
                     if got_cfg != expected_cfg:
                         failures.append(
@@ -503,7 +510,6 @@ def check_hostname_and_sudo_clean(
     *,
     expected_hostname: str = "osworld-web-companion",
     user: str | None = "user",
-    sudo_password: str | None = None,
     hostname_path: Path = Path("/etc/hostname"),
     hosts_path: Path = Path("/etc/hosts"),
     runner: Callable[..., subprocess.CompletedProcess[str]] = run_cmd,
@@ -552,20 +558,14 @@ def check_hostname_and_sudo_clean(
             f"getent hosts {expected_hostname} unexpected: rc={getent.returncode} out={getent.stdout.strip()!r}"
         )
 
-    pw = (
-        os.environ.get("OSWORLD_USER_PASSWORD", "osworld-public-evaluation")
-        if sudo_password is None
-        else sudo_password
-    )
     sudo_res = runner(
-        ["sudo", "-S", "-k", "-p", "", "true"],
+        ["sudo", "-n", "-k", "-p", "", "true"],
         timeout=15,
         as_user=user,
-        input_text=f"{pw}\n",
     )
     if sudo_res.returncode != 0:
         failures.append(
-            f"sudo -S -k -p '' true failed as {user!r} (rc={sudo_res.returncode}): {sudo_res.stderr.strip()[:160]}"
+            f"sudo -n -k -p '' true failed as {user!r} (rc={sudo_res.returncode}): {sudo_res.stderr.strip()[:160]}"
         )
     elif sudo_res.stderr or sudo_res.stdout:
         failures.append(

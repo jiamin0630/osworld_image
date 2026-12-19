@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Provision a clean, pure-container, headless Web Companion v1 base on Ubuntu
-# 22.04 LTS Server (100 GiB gp3) with IMDS disabled, cloud-init purged, ufw
+# Provision a clean, pure-container, headless Web Companion v2 base on Ubuntu
+# 22.04 LTS Server (80 GiB gp3) with IMDS disabled, cloud-init purged, ufw
 # disabled, Docker 29 containerd-snapshotter enabled, and headless osworld-server
 # listening on port 5000 (post_boot = companion_ready_v1).
 #
 # Run as root on a clean Ubuntu 22.04 Server builder VM, never on a task VM:
-#   sudo bash scripts/tools/provision_web_companion_base.sh
-#   sudo bash scripts/tools/provision_web_companion_images.sh --lockfile <base-images.lock.json>
-#   sudo bash scripts/tools/provision_web_companion_base.sh finalize
+#   sudo bash provision_web_companion_base.sh
+#   sudo bash provision_web_companion_images.sh
+#   sudo bash provision_web_companion_base.sh finalize
 set -euo pipefail
 
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
@@ -27,10 +27,10 @@ SERVER_VENV="/opt/osworld/osworld-server-venv"
 PHASE_SERVER_VENV="/opt/osworld/codex-remote/venv"
 COMPANION_HOSTNAME="osworld-web-companion"
 DESKTOP_USER="user"
-CLIENT_PASSWORD="${OSWORLD_USER_PASSWORD:-osworld-public-evaluation}"
+
 
 if [ "${1:-}" = "finalize" ]; then
-  echo "=== Finalizing Web Companion v1 builder for AMI capture ==="
+  echo "=== Finalizing Web Companion v2 builder for AMI capture ==="
   rm -rf \
     "/home/${DESKTOP_USER}/.osworld-runs" \
     "/home/${DESKTOP_USER}/.osworld-guest" \
@@ -276,14 +276,7 @@ PY
 rm -rf /var/lib/apt/lists/*
 apt-get clean
 
-echo "=== [4/7] Configuring user (uid=1000, lingering), operator SSH keys, and cold-clone SSH hostkey unit ==="
-# Preserve operator SSH key from default ubuntu user before relocating uid=1000 -> 1001.
-if [ -s /home/ubuntu/.ssh/authorized_keys ]; then
-  cp /home/ubuntu/.ssh/authorized_keys "${BUILD_DIR}/operator_authorized_keys"
-elif [ -s "/home/${DESKTOP_USER}/.ssh/authorized_keys" ]; then
-  cp "/home/${DESKTOP_USER}/.ssh/authorized_keys" "${BUILD_DIR}/operator_authorized_keys"
-fi
-
+echo "=== [4/7] Configuring user (uid=1000, lingering), locked password, and cold-clone SSH hostkey unit ==="
 if id -u ubuntu >/dev/null 2>&1 && [ "$(id -u ubuntu)" = "1000" ]; then
   loginctl terminate-user ubuntu 2>/dev/null || true
   pkill -KILL -u ubuntu 2>/dev/null || true
@@ -309,10 +302,14 @@ fi
 test "$(id -u "$DESKTOP_USER")" = "1000"
 test "$(id -g "$DESKTOP_USER")" = "1000"
 
-echo "${DESKTOP_USER}:${CLIENT_PASSWORD}" | chpasswd
+passwd -l "$DESKTOP_USER"
+# The isolated companion uses the runner's HTTP guest transport. No shared login.
+printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$DESKTOP_USER" >/etc/sudoers.d/99-osworld-guest
+chmod 0440 /etc/sudoers.d/99-osworld-guest
+visudo -cf /etc/sudoers.d/99-osworld-guest
 usermod -aG sudo,docker "$DESKTOP_USER"
 
-# Suppress first-run sudo lecture banner on stderr while keeping password auth intact.
+# Suppress first-run sudo lecture banner on stderr for noninteractive runner commands.
 cat > /etc/sudoers.d/90-osworld-no-lecture <<'EOF'
 Defaults lecture = never
 EOF
@@ -320,7 +317,7 @@ chmod 0440 /etc/sudoers.d/90-osworld-no-lecture
 visudo -cf /etc/sudoers.d/90-osworld-no-lecture >/dev/null
 
 # Verify sudo resolves the static hostname locally with completely empty stderr.
-SUDO_ERR="$(printf '%s\n' "$CLIENT_PASSWORD" | runuser -u "$DESKTOP_USER" -- sudo -S -k -p '' true 2>&1 >/dev/null)"
+SUDO_ERR="$(runuser -u "$DESKTOP_USER" -- sudo -n -k -p '' true 2>&1 >/dev/null)"
 test -z "$SUDO_ERR" || {
   echo "Expected empty sudo stderr for ${DESKTOP_USER}, got: $SUDO_ERR" >&2
   exit 1
@@ -358,14 +355,8 @@ runuser -u "$DESKTOP_USER" -- env \
   systemd-run --user --wait -- true
 
 install -d -m 0700 -o "$DESKTOP_USER" -g "$DESKTOP_USER" "/home/${DESKTOP_USER}/.ssh"
-if [ -s "${BUILD_DIR}/operator_authorized_keys" ]; then
-  install -m 0600 -o "$DESKTOP_USER" -g "$DESKTOP_USER" \
-    "${BUILD_DIR}/operator_authorized_keys" "/home/${DESKTOP_USER}/.ssh/authorized_keys"
-fi
-test -s "/home/${DESKTOP_USER}/.ssh/authorized_keys" || {
-  echo "Missing operator authorized_keys at /home/${DESKTOP_USER}/.ssh/authorized_keys" >&2
-  exit 1
-}
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' >/etc/ssh/sshd_config.d/00-osworld.conf
+sshd -t
 
 cat > /etc/systemd/system/osworld-ssh-hostkeys.service <<'EOF'
 [Unit]
@@ -595,4 +586,4 @@ python3 -I -B "$VERIFY_SCRIPT" \
   --min-free-gib "${WEB_BASE_MIN_FREE_GIB:-75}"
 
 df -h /
-echo "Web Companion v1 base provision complete; next run provision_web_companion_images.sh --lockfile <base-images.lock.json>"
+echo "Web Companion v2 base provision complete; next run provision_web_companion_images.sh"

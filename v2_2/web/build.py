@@ -1,4 +1,4 @@
-"""Build a private Web Companion on Ubuntu Server, then check a cold clone."""
+"""Build a Web Companion on Ubuntu Server, then check a cold clone."""
 
 import argparse
 import hashlib
@@ -18,7 +18,11 @@ MANIFEST = ROOT / "manifest-web.json"
 
 def inputs():
     runtime = ROOT / "runtime"
-    for subdir, lock in [("", "runtime.sha256"), ("evaluator", "evaluator.sha256")]:
+    for subdir, lock in [
+        ("", "runtime.sha256"),
+        ("evaluator", "evaluator.sha256"),
+        ("", "docker.sha256"),
+    ]:
         directory = runtime / subdir
         yield ROOT / lock, lock
         seen = set()
@@ -43,7 +47,7 @@ def pack(bundle):
     with tarfile.open(bundle, "w:gz") as tar:
         for path, name in inputs():
             tar.add(path, arcname=name, recursive=False)
-        for script in ("verify_evaluators.sh", "cold.sh"):
+        for script in ("verify_evaluators.sh", "cold.sh", "seal.sh"):
             tar.add(ROOT / "ansible" / script, arcname=script)
 
 
@@ -51,11 +55,6 @@ def settings():
     cidr = ipaddress.ip_network(os.environ["BUILDER_CIDR"])
     if cidr.version != 4 or cidr.prefixlen != 32:
         raise ValueError("Provide one IPv4 /32 for SSH")
-    mirror = os.getenv("WEB_CACHE_MIRROR", "")
-    if mirror and not re.fullmatch(
-        r"[a-z0-9][a-z0-9.-]*(:[0-9]+)?(/[a-z0-9._-]+)*", mirror
-    ):
-        raise ValueError("Use registry host[:port][/prefix] without credentials")
     return os.environ["AWS_SUBNET_ID"], str(cidr)
 
 
@@ -66,15 +65,12 @@ def main():
     modes.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
     os.chdir(ROOT)
+    os.environ.pop("WEB_GENERIC", None)
     subnet, cidr = settings()
-    key = Path(os.environ["WEB_OPERATOR_PRIVATE_KEY"]).expanduser().resolve()
     with tempfile.TemporaryDirectory() as tmp:
         bundle = Path(tmp) / "web.tar.gz"
         pack(bundle)
-        pub = Path(tmp) / "operator.pub"
-        pub.write_bytes(subprocess.check_output(["ssh-keygen", "-y", "-f", key]))
         os.environ.update(
-            WEB_OPERATOR_PUBLIC_KEY=str(pub),
             PKR_VAR_bundle=str(bundle),
             PKR_VAR_subnet_id=subnet,
             PKR_VAR_builder_cidr=cidr,
@@ -98,7 +94,7 @@ def main():
                 ["packer", "build", "-color=false", "-on-error=cleanup", "packer"],
                 check=True,
             )
-        verify(MANIFEST, subnet, cidr, str(key), bundle)
+        verify(MANIFEST, subnet, cidr)
 
 
 if __name__ == "__main__":

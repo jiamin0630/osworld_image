@@ -1,25 +1,15 @@
 ---
-- name: Build a private Web Companion v2 candidate
+- name: Build a Web Companion v2 candidate
   hosts: all
   gather_facts: false
   become: true
   vars:
     stage: /tmp/web-companion-stage
-    auth: /run/web-docker-auth-web
-    operator_key: "{{ lookup('env', 'WEB_OPERATOR_PUBLIC_KEY') }}"
-    mirror: "{{ lookup('env', 'WEB_CACHE_MIRROR') }}"
-    registry: "{{ mirror or 'ghcr.io/xlang-ai' }}"
+    generic: "{{ lookup('env', 'WEB_GENERIC') == '1' }}"
   tasks:
     - name: Wait for the temporary SSH account bootstrap
       ansible.builtin.command: cloud-init status --wait
       changed_when: false
-
-    - name: Check the private fleet operator public key
-      ansible.builtin.assert:
-        that:
-          - operator_key is match('^/')
-          - lookup('file', operator_key).splitlines() | length == 1
-          - lookup('file', operator_key) is match('^ssh-(ed25519|rsa) [A-Za-z0-9+/=]+( |$)')
 
     - name: Create root-only staging directories
       ansible.builtin.file:
@@ -28,7 +18,6 @@
         mode: '0700'
       loop:
         - "{{ stage }}"
-        - "{{ auth }}"
 
     - name: Unpack the exact runtime and evaluator inputs
       ansible.builtin.shell: |
@@ -36,7 +25,9 @@
         tar xzf /home/oswbuild/web.tar.gz --no-same-owner -C {{ stage }}
         rm /home/oswbuild/web.tar.gz
         cd {{ stage }}
+        systemd-run --unit=web-build-disk --collect /bin/bash -c 'while true; do df -BM --output=avail / | tail -1; sleep 10; done >> /tmp/web-companion-stage/disk'
         sha256sum -c runtime.sha256
+        sha256sum -c docker.sha256
         cd evaluator
         sha256sum -c ../evaluator.sha256
 
@@ -56,13 +47,8 @@
       environment:
         WEB_BASE_MIN_FREE_GIB: "55"
 
-    - name: Replace the copied temporary Packer key with the private fleet public key
-      ansible.builtin.copy:
-        src: "{{ operator_key }}"
-        dest: /home/user/.ssh/authorized_keys
-        owner: user
-        group: user
-        mode: '0600'
+    - name: Build and verify local images without registry credentials
+      ansible.builtin.command: bash {{ stage }}/provision_web_companion_images.sh
 
     - name: Install native evaluator tools
       ansible.builtin.script: "{{ playbook_dir }}/install_evaluators.sh {{ stage }}/evaluator"
@@ -74,26 +60,21 @@
       args:
         executable: /bin/bash
 
-    - name: Stage optional registry credentials in volatile storage
-      ansible.builtin.copy:
-        src: "{{ lookup('env', 'WEB_REGISTRY_AUTH_FILE') }}"
-        dest: "{{ auth }}/config.json"
-        mode: '0600'
-      when: lookup('env', 'WEB_REGISTRY_AUTH_FILE') | length > 0
-      no_log: true
-
-    - name: Load and verify the eight pinned images then scrub Docker auth
-      ansible.builtin.command: >-
-        bash {{ stage }}/provision_web_companion_images.sh
-        --lockfile {{ stage }}/web_companion_runtime/base-images.lock.json
-        --registry {{ registry }} --docker-config {{ auth }}
-
     - name: Retire temporary access and finalize before snapshot
       ansible.builtin.shell: |
         set -eu
+        systemctl stop web-build-disk
+        sort -n {{ stage }}/disk | head -1 > /opt/osworld/build-min-free-mib
         cp {{ stage }}/sources.list /etc/apt/sources.list
         rm /etc/apt/apt.conf.d/98-web-build
         unlink /home/oswbuild/.ssh/authorized_keys
         unlink /etc/sudoers.d/oswbuild
         usermod --lock --shell /usr/sbin/nologin oswbuild
-        bash {{ stage }}/provision_web_companion_base.sh finalize
+        if [ "{{ generic | bool | lower }}" = true ]; then
+          install -o user -g user -m 0600 /home/ubuntu/.ssh/authorized_keys /home/user/.ssh/authorized_keys
+          rm -f /home/ubuntu/.ssh/authorized_keys
+          rm -rf {{ stage }}
+        else
+          bash {{ stage }}/seal.sh
+          bash {{ stage }}/provision_web_companion_base.sh finalize
+        fi

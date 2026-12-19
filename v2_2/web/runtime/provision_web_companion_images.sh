@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# Pull pinned L0 base OCI images into the Web Companion v1 Docker 29 containerd
-# image store strictly by immutable @sha256 digest without rebuilding or
-# squashing, verify byte-exact RootFS.Layers (diff_ids) against
-# base-images.lock.json, and write /opt/osworld/web-companion-runtime.json.
-#
-# Usage (as root on the Web Companion builder after provision_web_companion_base.sh):
-#   sudo bash scripts/tools/provision_web_companion_images.sh \
-#     --lockfile /path/to/base-images.lock.json \
-#     [--registry ghcr.io/xlang-ai] \
-#     [--docker-config /tmp/web-docker-auth] \
-#     [--min-free-gib 40]
+# Prepare and test local Web Companion base images.
 set -euo pipefail
 
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
@@ -24,40 +14,9 @@ DOCKER_RECEIPT="/opt/osworld/docker-runtime.json"
 RUNTIME_RECEIPT="/opt/osworld/web-companion-runtime.json"
 DESKTOP_USER="user"
 
-LOCKFILE=""
+LOCKFILE="/opt/osworld/base-images.lock.json"
 REGISTRY_OVERRIDE=""
-DOCKER_CONFIG_DIR="${DOCKER_CONFIG:-}"
-MIN_FREE_GIB="40"
-
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --lockfile)
-      LOCKFILE="${2:-}"
-      shift 2
-      ;;
-    --registry)
-      REGISTRY_OVERRIDE="${2:-}"
-      shift 2
-      ;;
-    --docker-config)
-      DOCKER_CONFIG_DIR="${2:-}"
-      shift 2
-      ;;
-    --min-free-gib)
-      MIN_FREE_GIB="${2:-}"
-      shift 2
-      ;;
-    *)
-      echo "Unknown argument: $1" >&2
-      exit 2
-      ;;
-  esac
-done
-
-test -n "$LOCKFILE" && test -f "$LOCKFILE" || {
-  echo "Missing required --lockfile <base-images.lock.json>" >&2
-  exit 1
-}
+MIN_FREE_GIB=40
 test -f "$BASE_RECEIPT" || {
   echo "Missing $BASE_RECEIPT; run provision_web_companion_base.sh first" >&2
   exit 1
@@ -68,74 +27,9 @@ test -f "$VERIFY_SCRIPT" || { echo "Missing $VERIFY_SCRIPT" >&2; exit 1; }
 
 exec > >(tee -a /var/log/osworld-web-companion-images-provision.log) 2>&1
 
-scrub_registry_creds() {
-  unset DOCKER_CONFIG || true
-  rm -rf \
-    /root/.docker/config.json \
-    /home/ubuntu/.docker/config.json \
-    "/home/${DESKTOP_USER}/.docker/config.json" \
-    /root/.aws \
-    /home/ubuntu/.aws \
-    "/home/${DESKTOP_USER}/.aws" \
-    /tmp/web-docker-auth* \
-    /tmp/relay-docker-auth*
-  case "${DOCKER_CONFIG_DIR:-}" in
-    /run/web-docker-auth-web|/tmp/web-docker-auth*)
-      rm -rf -- "$DOCKER_CONFIG_DIR"
-      ;;
-  esac
-}
-trap scrub_registry_creds EXIT
-
-export PYTHONDONTWRITEBYTECODE=1
-if [ -n "$DOCKER_CONFIG_DIR" ]; then
-  export DOCKER_CONFIG="$DOCKER_CONFIG_DIR"
-fi
-
-echo "=== [1/4] Validating L0 lockfile ${LOCKFILE} ==="
-python3 -I -B "$L0_LOCK_HELPER" validate-lock --lockfile "$LOCKFILE" >/dev/null
-
-echo "=== [2/4] Pulling L0 base images by immutable digest (zero rebuild / zero squash) ==="
-python3 -I -B - "$L0_LOCK_HELPER" "$LOCKFILE" "$REGISTRY_OVERRIDE" <<'PY'
-import importlib.util
-import json
-from pathlib import Path
-import subprocess
-import sys
-
-helper_path = Path(sys.argv[1])
-lock_path = Path(sys.argv[2])
-reg_override = sys.argv[3]
-
-spec = importlib.util.spec_from_file_location("l0_lock", helper_path)
-mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mod)
-
-lock = mod.normalize_l0_lock(json.loads(lock_path.read_text(encoding="utf-8")))
-for entry in lock["images"]:
-    pull_ref = mod.resolve_pull_ref(entry, reg_override)
-    print(f"--- Pulling {entry['name']}: {pull_ref} ---", flush=True)
-    subprocess.run(
-        ["docker", "pull", "--platform", "linux/amd64", pull_ref],
-        check=True,
-    )
-    insp_raw = subprocess.check_output(["docker", "image", "inspect", pull_ref], text=True)
-    insp_list = json.loads(insp_raw)
-    if not insp_list:
-        raise RuntimeError(f"docker image inspect returned empty for {pull_ref}")
-    ok, detail = mod.verify_inspected_image(entry, insp_list[0])
-    if not ok:
-        raise RuntimeError(f"L0 diff_ids verification FAILED: {detail}")
-    print(f"OK: {detail}", flush=True)
-
-    for ctag in entry["canonical_tags"]:
-        subprocess.run(["docker", "tag", pull_ref, ctag], check=True)
-        print(f"Tagged: {ctag}", flush=True)
-PY
-
-# Drop temporary registry auth env and scrub Docker/AWS credential artifacts
-# immediately after pulls finish so verification probes never see them.
-scrub_registry_creds
+python3 -IB "$TOOLS_DIR/docker/images.py" --lock "$LOCKFILE"
+docker builder prune -af
+python3 -IB "$L0_LOCK_HELPER" validate-lock --lockfile "$LOCKFILE" >/dev/null
 
 echo "=== [3/4] Updating ${DOCKER_RECEIPT} and writing ${RUNTIME_RECEIPT} ==="
 python3 -I -B - "$L0_LOCK_HELPER" "$LOCKFILE" "$REGISTRY_OVERRIDE" "$BASE_RECEIPT" "$DOCKER_RECEIPT" "$RUNTIME_RECEIPT" <<'PY'
@@ -162,32 +56,18 @@ lock = mod.normalize_l0_lock(json.loads(lock_path.read_text(encoding="utf-8")))
 base_receipt = json.loads(base_receipt_path.read_text(encoding="utf-8"))
 docker_receipt = json.loads(docker_receipt_path.read_text(encoding="utf-8"))
 
-def resolve_config_id(entry, insp):
-    cfg = mod.extract_config_id(insp)
-    if cfg:
-        return cfg
-    try:
-        raw_manifest = subprocess.check_output(
-            ["ctr", "-n", "moby", "content", "get", entry["digest"]],
-            text=True,
-            stderr=subprocess.DEVNULL,
-        )
-        manifest = json.loads(raw_manifest)
-        cfg = str(((manifest.get("config") or {}).get("digest")) or "").strip()
-        if cfg:
-            return cfg
-    except Exception:
-        pass
-    return ""
+images_spec = importlib.util.spec_from_file_location("images", helper_path.parent.parent / "docker/images.py")
+images = importlib.util.module_from_spec(images_spec)
+images_spec.loader.exec_module(images)
 
 l0_summary = {}
 for entry in lock["images"]:
-    pull_ref = mod.resolve_pull_ref(entry, reg_override)
+    pull_ref = entry["canonical_tags"][0]
     insp = json.loads(subprocess.check_output(["docker", "image", "inspect", pull_ref], text=True))[0]
     ok, detail = mod.verify_inspected_image(entry, insp)
     if not ok:
         raise RuntimeError(detail)
-    observed_cfg = resolve_config_id(entry, insp)
+    observed_cfg = images.config_id(insp)
     expected_cfg = str(entry.get("config_id") or "")
     if expected_cfg and observed_cfg != expected_cfg:
         raise RuntimeError(
@@ -247,4 +127,4 @@ python3 -I -B "$VERIFY_SCRIPT" \
   --min-free-gib "$MIN_FREE_GIB"
 
 df -h /
-echo "Web Companion v1 L0 images provisioned and verified; run 'sudo bash scripts/tools/provision_web_companion_base.sh finalize' before AMI capture"
+echo "Web Companion local images verified"

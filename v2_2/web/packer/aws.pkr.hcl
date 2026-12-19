@@ -12,9 +12,9 @@ packer {
   }
 }
 
-variable "encrypted" {
+variable "encrypt_volume" {
   type    = bool
-  default = true
+  default = false
 }
 variable "subnet_id" {
   type = string
@@ -46,7 +46,7 @@ source "amazon-ebs" "web" {
   launch_block_device_mappings {
     device_name           = "/dev/sda1"
     volume_type           = "gp3"
-    encrypted             = var.encrypted
+    encrypted             = var.encrypt_volume
     volume_size           = 80
     delete_on_termination = true
   }
@@ -71,6 +71,6 @@ build {
   }
   post-processor "manifest" {
     output      = "manifest-web.json"
-    custom_data = { source_ami = local.canonical, encrypted = var.encrypted ? "true" : "false" }
+    custom_data = { source_ami = local.canonical, encrypt_volume = var.encrypt_volume ? "true" : "false" }
   }
 }

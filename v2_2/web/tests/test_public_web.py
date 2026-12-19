@@ -14,9 +14,9 @@ import shutil
 
 
 class PublicWeb(unittest.TestCase):
-    def test_cold_requires_canonical_private_encrypted_root(self):
+    def test_cold_requires_canonical_private_unencrypted_root(self):
         volume = dict(
-            Encrypted=True, VolumeSize=80, VolumeType="gp3", SnapshotId="snap"
+            Encrypted=False, VolumeSize=80, VolumeType="gp3", SnapshotId="snap"
         )
         image = dict(
             Public=False,
@@ -44,7 +44,7 @@ class PublicWeb(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cold.validate_image(image | change)
         for change in (
-            dict(Encrypted=False),
+            dict(Encrypted=True),
             dict(VolumeSize=100),
             dict(VolumeType="gp2"),
         ):
@@ -58,7 +58,7 @@ class PublicWeb(unittest.TestCase):
                     )
                 )
 
-    def test_private_unencrypted_candidate_requires_explicit_mode(self):
+    def test_private_encrypted_candidate_requires_explicit_mode(self):
         image = dict(
             Public=False,
             State="available",
@@ -68,7 +68,7 @@ class PublicWeb(unittest.TestCase):
                 dict(
                     DeviceName="/dev/sda1",
                     Ebs=dict(
-                        Encrypted=False,
+                        Encrypted=True,
                         VolumeSize=80,
                         VolumeType="gp3",
                         SnapshotId="snap",
@@ -76,30 +76,50 @@ class PublicWeb(unittest.TestCase):
                 )
             ],
         )
-        self.assertEqual(cold.validate_image(image, encrypted=False), "snap")
+        self.assertEqual(cold.validate_image(image, encrypted=True), "snap")
         with self.assertRaises(ValueError):
             cold.validate_image(image)
         with self.assertRaises(ValueError):
-            cold.validate_image(image | dict(Public=True), encrypted=False)
+            cold.validate_image(image | dict(Public=True), encrypted=True)
 
-    def test_registry_and_cache(self):
-        lock = json.loads(
-            (
-                build.ROOT / "runtime/web_companion_runtime/base-images.lock.json"
-            ).read_text()
-        )
-        self.assertEqual(lock["registry"], "ghcr.io/xlang-ai")
-        self.assertEqual(len(lock["images"]), 8)
-        for entry in lock["images"]:
-            self.assertRegex(entry["digest"], r"^sha256:[0-9a-f]{64}$")
-            self.assertTrue(entry["canonical_tags"])
+    def test_distributable_sources(self):
+        files = dict((name, path) for path, name in build.inputs())
+        sources = json.loads(files["docker/sources.lock.json"].read_text())
+        self.assertEqual(len(sources), 8)
+        self.assertEqual(sum("upstream" in spec for spec in sources.values()), 4)
+        for name, spec in sources.items():
+            self.assertIn(f"osworld-web/{name}:20261219", spec["tags"])
+            if "upstream" in spec:
+                self.assertRegex(
+                    spec["upstream"], r"^docker.io/.+@sha256:[0-9a-f]{64}$"
+                )
+                self.assertTrue(spec["diff_ids"])
+            else:
+                self.assertIn(f"docker/{name}/Dockerfile", files)
+        for source in list(files.values()) + [
+            build.ROOT / "ansible/playbook.yml",
+            build.ROOT / "build.py",
+        ]:
+            self.assertNotRegex(
+                source.read_text(),
+                r"ghcr[.]io|dkr[.]ecr[.]|WEB_OPERATOR_|WEB_REGISTRY_",
+            )
+
+    def test_aws_seal(self):
+        seal = (build.ROOT / "ansible/seal.sh").read_text()
+        for home in ("/home/user", "/home/oswbuild", "/home/ubuntu", "/root"):
+            self.assertIn(home, seal)
+        self.assertIn("authorized_keys", seal)
+        base = (build.ROOT / "runtime/provision_web_companion_base.sh").read_text()
+        self.assertIn("PasswordAuthentication no", base)
+        self.assertIn("passwd -l", base)
+        self.assertNotIn("chpasswd", base)
 
     @patch.dict(
         os.environ,
         {
             "BUILDER_CIDR": "192.0.2.1/32",
             "AWS_SUBNET_ID": "subnet",
-            "WEB_CACHE_MIRROR": "ghcr.io/xlang-ai",
         },
     )
     def test_settings(self):
@@ -107,7 +127,6 @@ class PublicWeb(unittest.TestCase):
         for name, value in (
             ("BUILDER_CIDR", "0.0.0.0/0"),
             ("BUILDER_CIDR", "::1/128"),
-            ("WEB_CACHE_MIRROR", "secret@host"),
         ):
             with patch.dict(os.environ, {name: value}), self.assertRaises(ValueError):
                 build.settings()
@@ -123,7 +142,8 @@ class PublicWeb(unittest.TestCase):
                 bundle = Path(temp) / "web.tar.gz"
                 build.pack(bundle)
                 with tarfile.open(bundle) as tar:
-                    self.assertEqual(len(tar.getnames()), 17)
+                    self.assertIn("docker/images.py", tar.getnames())
+                    self.assertEqual(len(tar.getnames()), len(set(tar.getnames())))
                     for name in (
                         "runtime.sha256",
                         "evaluator.sha256",
@@ -141,7 +161,8 @@ class PublicWeb(unittest.TestCase):
         template = (build.ROOT / "packer/aws.pkr.hcl").read_text()
         self.assertIn(cold.SOURCE, template)
         self.assertNotIn("encrypt_boot", template)
-        self.assertRegex(template, r"encrypted\s*=\s*var\.encrypted")
+        self.assertRegex(template, r"encrypted\s*=\s*var\.encrypt_volume")
+        self.assertRegex(template, r'variable "encrypt_volume"[^}]*default\s*=\s*false')
         self.assertRegex(template, r"volume_size\s*=\s*80")
         self.assertIn("temporary_security_group_source_cidrs", template)
 
@@ -172,6 +193,9 @@ class PublicWeb(unittest.TestCase):
                 )
             ]
         }
+        ec2.describe_snapshots.return_value = {
+            "Snapshots": [dict(Encrypted=True, VolumeSize=80, State="completed")]
+        }
         ec2.describe_subnets.return_value = {"Subnets": [dict(VpcId="vpc")]}
         ec2.create_security_group.return_value = {"GroupId": "sg-cold"}
         ec2.describe_security_groups.side_effect = [
@@ -185,16 +209,14 @@ class PublicWeb(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             manifest = Path(temp) / "manifest-web.json"
             manifest.write_text(
-                '{"builds":[{"artifact_id":"us-east-1:ami-target","custom_data":{"source_ami":"'
+                '{"builds":[{"artifact_id":"us-east-1:ami-target","custom_data":{"encrypt_volume":"true","source_ami":"'
                 + cold.SOURCE
                 + '"}}]}'
             )
             report = Path(temp) / "cold-web.json"
             report.write_text("stale")
             with self.assertRaisesRegex(RuntimeError, "offline check failed"):
-                cold.verify(
-                    manifest, "subnet", "192.0.2.1/32", "key", Path(temp) / "bundle"
-                )
+                cold.verify(manifest, "subnet", "192.0.2.1/32")
             self.assertFalse(report.exists())
         ec2.revoke_security_group_egress.assert_called_once()
         self.assertEqual(
@@ -203,3 +225,49 @@ class PublicWeb(unittest.TestCase):
         )
         ec2.terminate_instances.assert_called_once_with(InstanceIds=["i-cold"])
         ec2.delete_security_group.assert_called_once_with(GroupId="sg-cold")
+
+
+class ColdCloneTests(unittest.TestCase):
+    def test_http_probe_uses_controller_network(self):
+        with patch.object(cold, "build_opener") as client:
+            response = client.return_value.open.return_value.__enter__.return_value
+            response.read.return_value = b'{"returncode": 0, "output":"ready"}'
+            self.assertEqual(cold.execute("192.0.2.1", "true"), "ready")
+            req = client.return_value.open.call_args.args[0]
+            self.assertEqual(req.full_url, "http://192.0.2.1:5000/execute")
+            self.assertEqual(json.loads(req.data)["shell"], False)
+            response.read.return_value = b'{"returncode": 1, "error":"failed"}'
+            with self.assertRaises(RuntimeError):
+                cold.execute("192.0.2.1", "false")
+
+    @patch.object(cold, "audit_guest")
+    def test_long_job_failure_does_not_pass(self, audit):
+        with patch.object(cold, "ready", return_value="identity"), patch.object(
+            cold.time, "sleep"
+        ), patch.object(
+            cold, "execute", side_effect=["", "running", "1", "job failed"]
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Offline guest"):
+                cold.check_guest("192.0.2.1")
+
+    def test_missing_encryption_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            cold.boto3, "client"
+        ) as client:
+            p = Path(tmp) / "manifest-web.json"
+            p.write_text(
+                json.dumps(
+                    {
+                        "builds": [
+                            dict(
+                                custom_data={"source_ami": cold.SOURCE},
+                                artifact_id="us-east-1:ami-test",
+                            )
+                        ]
+                    }
+                )
+            )
+            client.return_value.describe_images.return_value = {"Images": [{}]}
+            with self.assertRaisesRegex(ValueError, "encryption"):
+                cold.verify(p, "subnet", "192.0.2.1/32")
+            client.return_value.run_instances.assert_not_called()
