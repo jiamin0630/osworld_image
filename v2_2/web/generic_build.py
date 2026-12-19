@@ -23,7 +23,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         bundle = Path(tmp) / "web.tar.gz"
         pack(bundle)
-        env = dict(os.environ, WEB_GENERIC="1")
+        # The last task revokes oswbuild access. Run it over stdin so
+        # Ansible need not open a new oswbuild connection to remove files.
+        env = dict(os.environ, WEB_GENERIC="1", ANSIBLE_PIPELINING="True")
         play = [
             "ansible-playbook",
             "-i",
@@ -71,6 +73,17 @@ def main():
             ],
             env=env,
             check=True,
+        )
+
+        subprocess.run(
+            [
+                *ssh,
+                "user@" + args.host,
+                "sudo -n true && docker info >/dev/null && "
+                "curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:5000/platform",
+            ],
+            check=True,
+            timeout=120,
         )
 
 

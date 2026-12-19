@@ -271,3 +271,31 @@ class ColdCloneTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "encryption"):
                 cold.verify(p, "subnet", "192.0.2.1/32")
             client.return_value.run_instances.assert_not_called()
+
+
+class GenericTests(unittest.TestCase):
+    def test_generic_playbook_and_owner_reconnection(self):
+        import generic_build
+        from unittest.mock import MagicMock
+        from contextlib import chdir
+
+        ssh = MagicMock()
+        with chdir(build.ROOT), patch.object(
+            sys,
+            "argv",
+            [
+                "generic_build.py",
+                "--host",
+                "builder.example.org",
+                "--key",
+                "/tmp/mock-key",
+            ],
+        ), patch.object(generic_build.subprocess, "run", ssh):
+            generic_build.main()
+        play = ssh.call_args_list[-2]
+        self.assertIn("oswbuild", play.args[0])
+        self.assertEqual(play.kwargs["env"]["ANSIBLE_PIPELINING"], "True")
+        self.assertEqual(play.kwargs["env"]["WEB_GENERIC"], "1")
+        last = ssh.call_args_list[-1]
+        self.assertIn("user@builder.example.org", last.args[0])
+        self.assertTrue(last.kwargs["check"])
